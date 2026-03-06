@@ -1,0 +1,9 @@
+httpx
+rich
+python-dotenv
+ollama
+peft
+transformers
+datasets
+accelerate
+bitsandbytes
