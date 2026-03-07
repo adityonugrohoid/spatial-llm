@@ -24,6 +24,8 @@ Thumbs.db
 results/raw/
 models/*.gguf
 models/*.bin
+models/qwen3-0.6b-spatial/
+models/qwen3-0.6b-spatial-merged/
 
 # Keep directory structure
 !results/.gitkeep

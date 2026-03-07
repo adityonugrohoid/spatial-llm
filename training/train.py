@@ -27,9 +27,8 @@ from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
     BitsAndBytesConfig,
-    TrainingArguments,
 )
-from trl import SFTTrainer
+from trl import SFTConfig, SFTTrainer
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "training" / "data"
@@ -160,7 +159,7 @@ def train(
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    training_args = TrainingArguments(
+    sft_config = SFTConfig(
         output_dir=str(OUTPUT_DIR),
         num_train_epochs=epochs,
         per_device_train_batch_size=batch_size,
@@ -178,14 +177,14 @@ def train(
         seed=42,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
+        max_length=max_seq_length,
     )
 
     trainer = SFTTrainer(
         model=model,
-        tokenizer=tokenizer,
+        processing_class=tokenizer,
         train_dataset=dataset,
-        args=training_args,
-        max_seq_length=max_seq_length,
+        args=sft_config,
     )
 
     print(f"\nStarting training: {epochs} epochs, lr={lr}, batch={batch_size}x{grad_accum}")
