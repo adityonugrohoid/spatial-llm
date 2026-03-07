@@ -1,7 +1,7 @@
 """Merge LoRA adapter into base model and prepare for GGUF conversion.
 
 Steps:
-1. Load base model (Qwen3-0.6B) in full precision
+1. Load base model (LFM2.5-Thinking:1.2B) in full precision
 2. Load and merge LoRA adapter
 3. Save merged model as safetensors
 4. Convert to GGUF using llama.cpp's convert_hf_to_gguf.py
@@ -19,9 +19,9 @@ from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 ROOT = Path(__file__).resolve().parent.parent
-ADAPTER_DIR = ROOT / "models" / "qwen3-0.6b-spatial"
-MERGED_DIR = ROOT / "models" / "qwen3-0.6b-spatial-merged"
-MODEL_ID = "Qwen/Qwen3-0.6B"
+ADAPTER_DIR = ROOT / "models" / "lfm2.5-spatial"
+MERGED_DIR = ROOT / "models" / "lfm2.5-spatial-merged"
+MODEL_ID = "LiquidAI/LFM2.5-1.2B-Thinking"
 
 
 def merge():
