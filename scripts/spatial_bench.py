@@ -634,6 +634,10 @@ async def run_letter(
             thinking_raw = extract_thinking(result)
             design_coords = parse_design(design_raw)
 
+            # Fallback: some models put DESIGN/END inside <think> blocks
+            if not design_coords and thinking_raw:
+                design_coords = parse_design(thinking_raw)
+
             if verbose:
                 _dump_turn(console, messages, model, response_body, usage, api, temperature)
 

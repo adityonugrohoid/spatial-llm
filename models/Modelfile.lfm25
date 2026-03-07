@@ -1,0 +1,5 @@
+FROM ./lfm2.5-spatial.q8.gguf
+TEMPLATE {{ .Prompt }}
+RENDERER lfm2-thinking
+PARSER lfm2-thinking
+PARAMETER temperature 0.6
