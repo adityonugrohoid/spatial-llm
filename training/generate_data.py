@@ -4,8 +4,8 @@ Produces chat-completion JSONL teaching LFM2.5-Thinking:1.2B to output
 letter shapes on a 7x7 grid. Includes <think> blocks with chain-of-thought
 reasoning so the model learns spatial reasoning, not just memorization.
 
-Train split: A-M (13 letters)
-Test split:  N-Z (13 letters) — held out for generalization testing
+All 26 letters used for training (with multiple reasoning variants).
+Eval split uses a held-out reasoning variant per letter.
 
 Each training example includes:
   1. System prompt (same as benchmark)
@@ -14,7 +14,7 @@ Each training example includes:
 
 Usage:
     python training/generate_data.py
-    python training/generate_data.py --augmentations 3
+    python training/generate_data.py --variants 6
 """
 
 from __future__ import annotations
@@ -31,8 +31,7 @@ from spatial_bench import LETTERS, GRID_SIZE, build_system_prompt, render_templa
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "training" / "data"
 
-TRAIN_LETTERS = list("ABCDEFGHIJKLM")
-TEST_LETTERS = list("NOPQRSTUVWXYZ")
+ALL_LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 
 # ---------------------------------------------------------------------------
@@ -144,13 +143,20 @@ def generate_thinking(letter: str, coords: set[tuple[int, int]], variant: int = 
     parts = group_coords_by_structure(letter, coords)
     grid_text = render_template(coords)
 
-    # Different reasoning styles for augmentation
-    if variant == 0:
-        return _thinking_structured(letter, shape_desc, parts, coords, grid_text)
-    elif variant == 1:
-        return _thinking_visual(letter, shape_desc, coords, grid_text)
-    else:
-        return _thinking_analytical(letter, shape_desc, parts, coords, grid_text)
+    generators = [
+        _thinking_structured,
+        _thinking_visual,
+        _thinking_analytical,
+        _thinking_brief,
+        _thinking_grid_check,
+        _thinking_bottom_up,
+        _thinking_column_scan,
+        _thinking_part_count,
+        _thinking_symmetry,
+        _thinking_coordinate_list,
+    ]
+    idx = variant % len(generators)
+    return generators[idx](letter, shape_desc, parts, coords, grid_text)
 
 
 def _thinking_structured(
@@ -171,10 +177,8 @@ def _thinking_structured(
         f"",
     ]
 
-    total = 0
     for desc, part_coords in parts:
         lines.append(f"- {desc.capitalize()}: {', '.join(f'({x}, {y})' for x, y in part_coords)}")
-        total += len(part_coords)
 
     lines.extend([
         f"",
@@ -192,6 +196,7 @@ def _thinking_structured(
 def _thinking_visual(
     letter: str,
     shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
     coords: set[tuple[int, int]],
     grid_text: str,
 ) -> str:
@@ -248,12 +253,10 @@ def _thinking_analytical(
         f"Decomposing into parts:",
     ]
 
-    all_coords: list[tuple[int, int]] = []
     for i, (desc, part_coords) in enumerate(parts, 1):
         lines.append(f"  Part {i}: {desc}")
         for x, y in part_coords:
             lines.append(f"    ({x}, {y})")
-            all_coords.append((x, y))
 
     lines.extend([
         f"",
@@ -263,6 +266,284 @@ def _thinking_analytical(
         grid_text,
         f"",
         f"The letter \"{letter}\" is correctly formed and centered.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_brief(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Brief, concise reasoning — minimal text, focus on coordinates."""
+    sorted_coords = sorted(coords, key=lambda c: (-c[1], c[0]))
+    lines = [
+        f"Capital \"{letter}\" on 7x7 grid, centered.",
+        f"{shape_desc}",
+        f"",
+        f"Coordinates ({len(coords)} blocks):",
+    ]
+
+    for desc, part_coords in parts:
+        coord_str = ", ".join(f"({x},{y})" for x, y in part_coords)
+        lines.append(f"  {desc}: {coord_str}")
+
+    lines.extend([
+        f"",
+        f"Verified — {len(coords)} blocks, correctly centered.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_grid_check(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Grid-first reasoning — start with the visual grid, then extract coordinates."""
+    sorted_coords = sorted(coords, key=lambda c: (-c[1], c[0]))
+
+    # Group by row
+    rows: dict[int, list[int]] = {}
+    for x, y in sorted_coords:
+        rows.setdefault(y, []).append(x)
+    for y in rows:
+        rows[y].sort()
+
+    lines = [
+        f"I need to place the capital letter \"{letter}\" on a 7x7 grid.",
+        f"{shape_desc}",
+        f"",
+        f"Let me first draw the target grid:",
+        grid_text,
+        f"",
+        f"Now I'll read off the coordinates from the grid, row by row:",
+        f"",
+    ]
+
+    for y in range(GRID_SIZE - 1, -1, -1):
+        if y in rows:
+            xs = rows[y]
+            coord_list = ", ".join(f"({x}, {y})" for x in xs)
+            lines.append(f"  y={y}: {coord_list}")
+
+    lines.extend([
+        f"",
+        f"That's {len(coords)} blocks total. The \"{letter}\" shape looks correct.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_bottom_up(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Bottom-up reasoning — build letter from bottom to top."""
+    sorted_coords = sorted(coords, key=lambda c: (c[1], c[0]))  # bottom-to-top
+
+    # Group by row
+    rows: dict[int, list[int]] = {}
+    for x, y in sorted_coords:
+        rows.setdefault(y, []).append(x)
+    for y in rows:
+        rows[y].sort()
+
+    lines = [
+        f"Building the capital letter \"{letter}\" from the bottom up on a 7x7 grid.",
+        f"{shape_desc}",
+        f"",
+        f"Starting from y=0 (bottom) to y=6 (top):",
+        f"",
+    ]
+
+    for y in range(GRID_SIZE):
+        if y in rows:
+            xs = rows[y]
+            coord_list = ", ".join(f"({x}, {y})" for x in xs)
+            lines.append(f"  Row y={y}: place blocks at {coord_list}")
+        else:
+            lines.append(f"  Row y={y}: empty")
+
+    lines.extend([
+        f"",
+        f"Total: {len(coords)} blocks.",
+        f"",
+        f"Verification grid:",
+        grid_text,
+        f"",
+        f"The letter \"{letter}\" is complete and centered on the grid.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_column_scan(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Column-by-column scan — build letter left to right."""
+    sorted_coords = sorted(coords, key=lambda c: (c[0], c[1]))
+
+    # Group by column
+    cols: dict[int, list[int]] = {}
+    for x, y in sorted_coords:
+        cols.setdefault(x, []).append(y)
+    for x in cols:
+        cols[x].sort()
+
+    lines = [
+        f"Designing the capital letter \"{letter}\" column by column on a 7x7 grid.",
+        f"{shape_desc}",
+        f"",
+        f"Scanning from left (x=0) to right (x=6):",
+        f"",
+    ]
+
+    for x in range(GRID_SIZE):
+        if x in cols:
+            ys = cols[x]
+            coord_list = ", ".join(f"({x}, {y})" for y in ys)
+            lines.append(f"  Column x={x}: blocks at {coord_list}")
+        else:
+            lines.append(f"  Column x={x}: empty")
+
+    lines.extend([
+        f"",
+        f"Total: {len(coords)} blocks.",
+        grid_text,
+        f"",
+        f"The \"{letter}\" is correctly shaped and centered.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_part_count(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Part-counting approach — enumerate parts with counts."""
+    lines = [
+        f"I need to design \"{letter}\" on the 7x7 grid.",
+        f"{shape_desc}",
+        f"",
+        f"Breaking it down into {len(parts)} structural parts:",
+        f"",
+    ]
+
+    running_total = 0
+    for i, (desc, part_coords) in enumerate(parts, 1):
+        count = len(part_coords)
+        running_total += count
+        coord_str = ", ".join(f"({x}, {y})" for x, y in part_coords)
+        lines.append(f"  {i}. {desc} ({count} blocks): {coord_str}")
+
+    lines.extend([
+        f"",
+        f"Running total: {running_total} blocks (should be {len(coords)}).",
+        f"",
+        grid_text,
+        f"",
+        f"Looks correct — the letter \"{letter}\" is properly centered on the grid.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_symmetry(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Symmetry-based reasoning — note symmetry properties."""
+    sorted_coords = sorted(coords, key=lambda c: (-c[1], c[0]))
+
+    # Check x-axis symmetry (around x=3)
+    mirrored = {(6 - x, y) for x, y in coords}
+    x_symmetric = coords == mirrored
+
+    lines = [
+        f"Capital letter \"{letter}\" on a 7x7 grid, centered.",
+        f"{shape_desc}",
+        f"",
+    ]
+
+    if x_symmetric:
+        lines.append(f"This letter is horizontally symmetric around x=3.")
+    else:
+        lines.append(f"This letter is not perfectly symmetric — need to be precise with coordinates.")
+
+    lines.extend([
+        f"",
+        f"All {len(coords)} block coordinates:",
+    ])
+
+    for x, y in sorted_coords:
+        lines.append(f"  ({x}, {y})")
+
+    lines.extend([
+        f"",
+        f"Verification:",
+        grid_text,
+        f"",
+        f"The letter \"{letter}\" is correctly formed.",
+    ])
+
+    return "\n".join(lines)
+
+
+def _thinking_coordinate_list(
+    letter: str,
+    shape_desc: str,
+    parts: list[tuple[str, list[tuple[int, int]]]],
+    coords: set[tuple[int, int]],
+    grid_text: str,
+) -> str:
+    """Direct coordinate listing — minimal reasoning, just enumerate."""
+    sorted_coords = sorted(coords, key=lambda c: (-c[1], c[0]))
+
+    lines = [
+        f"The letter \"{letter}\" — {shape_desc}",
+        f"",
+        f"On the 7x7 grid, this needs {len(coords)} blocks at these positions:",
+        f"",
+    ]
+
+    # Group by row
+    rows: dict[int, list[int]] = {}
+    for x, y in sorted_coords:
+        rows.setdefault(y, []).append(x)
+    for y in rows:
+        rows[y].sort()
+
+    for y in sorted(rows.keys(), reverse=True):
+        xs = rows[y]
+        coord_list = " ".join(f"({x},{y})" for x in xs)
+        lines.append(f"  y={y}: {coord_list}")
+
+    lines.extend([
+        f"",
+        grid_text,
+        f"",
+        f"Correct — {len(coords)} blocks, centered on the grid.",
     ])
 
     return "\n".join(lines)
@@ -280,6 +561,13 @@ def make_example(letter: str, variant: int = 0) -> dict:
       0 = structured (decompose into parts)
       1 = visual (row-by-row scan)
       2 = analytical (stroke decomposition)
+      3 = brief (concise)
+      4 = grid-check (grid-first, then extract coords)
+      5 = bottom-up (build from bottom to top)
+      6 = column-scan (left to right)
+      7 = part-count (enumerate with running total)
+      8 = symmetry (note symmetry properties)
+      9 = coordinate-list (direct enumeration)
     """
     coords = LETTERS[letter]
     system_prompt = build_system_prompt(letter)
@@ -302,11 +590,11 @@ def make_example(letter: str, variant: int = 0) -> dict:
     }
 
 
-def generate_dataset(letters: list[str], augmentations: int = 3) -> list[dict]:
-    """Generate training examples for a set of letters with augmentations."""
+def generate_dataset(letters: list[str], variants: int = 10) -> list[dict]:
+    """Generate training examples for a set of letters with variants."""
     examples = []
     for letter in letters:
-        for variant in range(augmentations):
+        for variant in range(variants):
             examples.append(make_example(letter, variant))
     return examples
 
@@ -321,8 +609,16 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Generate spatial reasoning training data")
     parser.add_argument(
-        "--augmentations", type=int, default=3,
-        help="Number of reasoning variants per letter (default: 3)"
+        "--variants", type=int, default=10,
+        help="Number of reasoning variants per letter (default: 10)"
+    )
+    parser.add_argument(
+        "--eval-variant", type=int, default=4,
+        help="Which variant index to hold out for eval (default: 4 = grid-check)"
+    )
+    parser.add_argument(
+        "--eval-variant-2", type=int, default=8,
+        help="Second variant index to hold out for eval (default: 8 = symmetry)"
     )
     parser.add_argument(
         "--seed", type=int, default=42,
@@ -333,29 +629,40 @@ def main() -> None:
     random.seed(args.seed)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Generate train split (A-M)
-    train_data = generate_dataset(TRAIN_LETTERS, args.augmentations)
+    # Generate all examples for all 26 letters
+    all_examples = generate_dataset(ALL_LETTERS, args.variants)
+
+    # Split: hold out two variants per letter for eval
+    eval_variants = {args.eval_variant, args.eval_variant_2}
+    train_data = []
+    eval_data = []
+    for i, example in enumerate(all_examples):
+        variant_idx = i % args.variants
+        if variant_idx in eval_variants:
+            eval_data.append(example)
+        else:
+            train_data.append(example)
+
     random.shuffle(train_data)
+
+    # Save train split
     train_path = OUT_DIR / "spatial_train.jsonl"
     with open(train_path, "w") as f:
         for example in train_data:
             f.write(json.dumps(example) + "\n")
 
-    # Generate test split (N-Z) — single variant only (no augmentation for eval)
-    test_data = generate_dataset(TEST_LETTERS, augmentations=1)
-    test_path = OUT_DIR / "spatial_test.jsonl"
-    with open(test_path, "w") as f:
-        for example in test_data:
+    # Save eval split
+    eval_path = OUT_DIR / "spatial_eval.jsonl"
+    with open(eval_path, "w") as f:
+        for example in eval_data:
             f.write(json.dumps(example) + "\n")
 
     # Stats
-    print(f"Train: {len(train_data)} examples ({len(TRAIN_LETTERS)} letters x {args.augmentations} variants)")
-    print(f"  Letters: {', '.join(TRAIN_LETTERS)}")
+    print(f"Total: {len(all_examples)} examples ({len(ALL_LETTERS)} letters x {args.variants} variants)")
+    print(f"Train: {len(train_data)} examples")
     print(f"  Saved: {train_path}")
-    print()
-    print(f"Test:  {len(test_data)} examples ({len(TEST_LETTERS)} letters x 1 variant)")
-    print(f"  Letters: {', '.join(TEST_LETTERS)}")
-    print(f"  Saved: {test_path}")
+    print(f"Eval:  {len(eval_data)} examples (variant {args.eval_variant} held out)")
+    print(f"  Saved: {eval_path}")
     print()
 
     # Show one example

@@ -114,9 +114,9 @@ def apply_lora(model, r: int = 16, alpha: int = 32, dropout: float = 0.05):
 
 
 def train(
-    epochs: int = 3,
-    lr: float = 2e-4,
-    batch_size: int = 2,
+    epochs: int = 15,
+    lr: float = 5e-5,
+    batch_size: int = 1,
     grad_accum: int = 4,
     r: int = 16,
     alpha: int = 32,
@@ -129,25 +129,34 @@ def train(
 
     # Load training data
     train_path = DATA_DIR / "spatial_train.jsonl"
+    eval_path = DATA_DIR / "spatial_eval.jsonl"
     if not train_path.exists():
         raise FileNotFoundError(
             f"{train_path} not found. Run: python training/generate_data.py"
         )
 
-    raw_data = load_jsonl(train_path)
-    print(f"Loaded {len(raw_data)} training examples")
+    raw_train = load_jsonl(train_path)
+    print(f"Loaded {len(raw_train)} training examples")
 
     # Format with chat template
-    formatted = [format_example(ex, tokenizer) for ex in raw_data]
-    dataset = Dataset.from_dict({"text": formatted})
+    formatted_train = [format_example(ex, tokenizer) for ex in raw_train]
+    train_dataset = Dataset.from_dict({"text": formatted_train})
+
+    # Load eval data if available
+    eval_dataset = None
+    if eval_path.exists():
+        raw_eval = load_jsonl(eval_path)
+        formatted_eval = [format_example(ex, tokenizer) for ex in raw_eval]
+        eval_dataset = Dataset.from_dict({"text": formatted_eval})
+        print(f"Loaded {len(raw_eval)} eval examples")
 
     # Show a sample
     print(f"\nSample formatted text (first 300 chars):")
-    print(formatted[0][:300])
+    print(formatted_train[0][:300])
     print("...")
 
     # Token length stats
-    lengths = [len(tokenizer.encode(t)) for t in formatted]
+    lengths = [len(tokenizer.encode(t)) for t in formatted_train]
     print(f"\nToken lengths: min={min(lengths)}, max={max(lengths)}, avg={sum(lengths)//len(lengths)}")
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -171,12 +180,18 @@ def train(
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
         max_length=max_seq_length,
+        # Eval during training
+        eval_strategy="epoch" if eval_dataset is not None else "no",
+        load_best_model_at_end=eval_dataset is not None,
+        metric_for_best_model="eval_loss",
+        greater_is_better=False,
     )
 
     trainer = SFTTrainer(
         model=model,
         processing_class=tokenizer,
-        train_dataset=dataset,
+        train_dataset=train_dataset,
+        eval_dataset=eval_dataset,
         args=sft_config,
     )
 
@@ -199,9 +214,9 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="QLoRA fine-tune LFM2.5-Thinking:1.2B on spatial data")
-    parser.add_argument("--epochs", type=int, default=3, help="Training epochs (default: 3)")
-    parser.add_argument("--lr", type=float, default=2e-4, help="Learning rate (default: 2e-4)")
-    parser.add_argument("--batch-size", type=int, default=2, help="Batch size (default: 2)")
+    parser.add_argument("--epochs", type=int, default=15, help="Training epochs (default: 15)")
+    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate (default: 5e-5)")
+    parser.add_argument("--batch-size", type=int, default=1, help="Batch size (default: 1)")
     parser.add_argument("--grad-accum", type=int, default=4, help="Gradient accumulation steps (default: 4)")
     parser.add_argument("--r", type=int, default=16, help="LoRA rank (default: 16)")
     parser.add_argument("--alpha", type=int, default=32, help="LoRA alpha (default: 32)")
