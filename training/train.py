@@ -1,23 +1,16 @@
-"""QLoRA fine-tuning of Qwen3-0.6B on spatial reasoning data.
+"""QLoRA fine-tuning of LFM2.5-Thinking:1.2B on spatial reasoning data.
 
-Designed to run on Google Colab free T4 (16GB VRAM).
-Loads the model in 4-bit, trains LoRA adapters on spatial design data,
-saves adapter weights for later GGUF conversion.
+Loads the model in 4-bit, trains LoRA adapters on spatial design data
+with chain-of-thought reasoning. Saves adapter weights for later GGUF conversion.
 
-Usage (Colab):
-    # 1. Upload training data or clone repo
-    # 2. Install deps: pip install transformers peft bitsandbytes datasets accelerate trl
-    # 3. Run:
+Usage:
     python training/train.py
-
-    # Custom options:
     python training/train.py --epochs 5 --lr 2e-4 --r 16
 """
 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import torch
@@ -32,9 +25,9 @@ from trl import SFTConfig, SFTTrainer
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "training" / "data"
-OUTPUT_DIR = ROOT / "models" / "qwen3-0.6b-spatial"
+OUTPUT_DIR = ROOT / "models" / "lfm2.5-spatial"
 
-MODEL_ID = "Qwen/Qwen3-0.6B"
+MODEL_ID = "LiquidAI/LFM2.5-1.2B-Thinking"
 
 
 # ---------------------------------------------------------------------------
@@ -57,7 +50,6 @@ def format_example(example: dict, tokenizer: AutoTokenizer) -> str:
         example["messages"],
         tokenize=False,
         add_generation_prompt=False,
-        enable_thinking=True,
     )
 
 
@@ -67,7 +59,7 @@ def format_example(example: dict, tokenizer: AutoTokenizer) -> str:
 
 
 def load_model_and_tokenizer(model_id: str = MODEL_ID):
-    """Load Qwen3-0.6B with 4-bit quantization for QLoRA."""
+    """Load LFM2.5-Thinking:1.2B with 4-bit quantization for QLoRA."""
     bnb_config = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_use_double_quant=True,
@@ -101,10 +93,11 @@ def load_model_and_tokenizer(model_id: str = MODEL_ID):
 
 def apply_lora(model, r: int = 16, alpha: int = 32, dropout: float = 0.05):
     """Apply LoRA adapters to the model."""
+    # LFM2.5 target modules per Liquid AI docs
     lora_config = LoraConfig(
         r=r,
         lora_alpha=alpha,
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+        target_modules=["q_proj", "k_proj", "v_proj", "out_proj", "in_proj", "w1", "w2", "w3"],
         lora_dropout=dropout,
         bias="none",
         task_type="CAUSAL_LM",
@@ -205,7 +198,7 @@ def train(
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description="QLoRA fine-tune Qwen3-0.6B on spatial data")
+    parser = argparse.ArgumentParser(description="QLoRA fine-tune LFM2.5-Thinking:1.2B on spatial data")
     parser.add_argument("--epochs", type=int, default=3, help="Training epochs (default: 3)")
     parser.add_argument("--lr", type=float, default=2e-4, help="Learning rate (default: 2e-4)")
     parser.add_argument("--batch-size", type=int, default=2, help="Batch size (default: 2)")
