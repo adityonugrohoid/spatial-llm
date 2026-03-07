@@ -1,17 +1,26 @@
 # Spatial LLM
 
 ## Overview
-Research project investigating spatial reasoning in LLMs. Fine-tune a 0.6B model to outperform 1T+ models on spatial design tasks, using tool-augmented reasoning served via MCP.
+Research project investigating spatial reasoning in LLMs. Fine-tune a 1.2B model to outperform 1T+ models on spatial design tasks, using tool-augmented reasoning served via MCP.
 
 **Ollama-only environment** — all inference (local + cloud) goes through Ollama APIs. No NIM, no OpenAI, no other providers.
 
-## Candidate Model: Qwen3-0.6B
-- **Params**: 751M (0.6B) — ~1,400x smaller than kimi-k2.5 (1T+)
-- **Capabilities**: thinking + tools (no vision) — can reason via native `<think>` blocks
-- **HuggingFace**: `Qwen/Qwen3-0.6B` (safetensors, 1.5GB) — Base + Instruct variants
-- **Ollama registry**: `qwen3:0.6b` (GGUF Q4_K_M, 520MB) — family `qwen3`, template has `<think>` + `.Tools`
-- **NOT on Ollama cloud** — plain `qwen3` family is registry-only, requires local Ollama
-- **Why this model**: native thinking + tools enables learned spatial reasoning and MCP tool calling, small enough for QLoRA on free Colab T4, strong research signal for generalization
+## Candidate Model: LFM2.5-Thinking:1.2B (PIVOT from DeepSeek-R1:1.5B)
+- **Ollama**: `lfm2.5-thinking:1.2b` (GGUF, 731MB) — Liquid AI on-device reasoning model
+- **Capabilities**: thinking (100% reliable, 0 loops in 36 runs), no native tools (tools via MCP orchestrator)
+- **Why this model**: smallest reliable thinking model, 0/36 loops, consistent ~4K tokens, 731MB
+- **Pre-training baseline**: avg IoU 0.126 on all 26 letters, 0 zeros after re-runs
+- **Previous candidates**: Qwen3-0.6B (loops 20-50%), DeepSeek-R1:1.5b (loops ~33% even at temp 0.6)
+- **Tools via MCP**: model learns text-pattern tool calls, orchestrator connects to MCP server
+
+## Thinking Loop Problem (Qwen3 + DeepSeek-R1 Abandoned)
+- **Qwen3-0.6B loops 20-50%** of runs on spatial tasks — infinite thinking, 41K+ tokens, never finishes
+- **Qwen3-1.7B loops ~20%** of runs — same family, same problem, less frequent
+- **DeepSeek-R1:1.5b loops ~33%** even at temp 0.6 (1/3 runs at temp 0.6, 2/4 at temp 0.1)
+- **Root cause**: well-documented phenomenon — small distilled reasoning models converge to stable attractors at low temperatures (arxiv:2512.12895)
+- **Temperature fix**: helps but doesn't eliminate — DeepSeek-R1 still loops at recommended temp 0.6
+- **LFM2.5-Thinking:1.2b**: 0 loops in 36 runs — Liquid AI's architecture avoids the looping problem
+- **Granite3.3:2b**: no loops but doesn't produce thinking blocks on spatial tasks
 
 Use `results/catalog/catalog.json` and `results/catalog/registry_blobs.json` for local internal analysis.
 
@@ -44,11 +53,14 @@ docs/index.html           →  Visual dashboard (GitHub Pages)
 - `scripts/model_catalog.py` — Generates model catalog from cloud + local + registry (JSON + HTML)
 - `scripts/fetch_ollama_registry.py` — Raw OCI registry blob fetcher
 - `docs/ollama-api-guide.md` — Complete Ollama API reference (CLI, REST, OCI registry)
+- `docs/training-lessons.md` — Training and GGUF conversion lessons learned
 - `results/catalog/catalog.json` — 392 models, cloud entries have capabilities, registry entries have raw template
 - `results/catalog/registry_blobs.json` — 378 raw blob entries (template, config, params, license, projector)
 - `results/catalog/catalog.html` — Browsable HTML dashboard with source filters
 - `models/ollama_library.json` — 214 models with 391 curated size tags (registry probe input)
-- `results/spatial/` — Benchmark result JSON files (full request/response logs)
+- `models/Modelfile` — Ollama Modelfile for fine-tuned GGUF (includes full Qwen3 chat template + stop tokens)
+- `models/qwen3-0.6b-spatial.q8.gguf` — Fine-tuned model in Q8_0 quantization (799MB)
+- `results/spatial/` — Benchmark result JSON files (full request/response logs + grids)
 - `training/generate_data.py` — Generates spatial training JSONL with chain-of-thought reasoning
 - `training/train.py` — QLoRA fine-tuning script (4-bit quant, LoRA r=16, SFTTrainer)
 - `training/train_colab.ipynb` — Step-by-step Colab notebook for fine-tuning on free T4
@@ -127,14 +139,20 @@ python training/train.py --epochs 3 --lr 2e-4
 - Results saved to `results/` as JSON with full request/response logs
 - Training data in JSONL format for compatibility with transformers
 - MCP server uses text-based tool calling (model outputs `TOOL: name args`, server parses)
-- Benchmark uses OpenAI-compatible endpoint (`/v1/chat/completions`) for both local and cloud
+- Benchmark uses **native `/api/chat`** for local, **OpenAI `/v1/chat/completions`** for cloud
+- Benchmark exposes thinking blocks in output and saves `thinking_raw` in result JSON
+- Result JSON includes `design_grid` and `reference_grid` (visual 7x7 grid representations)
 - Benchmark is completion-only chat — no native tool calling, no structured output
 
 ## Token Policy
 - **Never limit tokens** — no `max_tokens`, `num_ctx`, `num_predict`, or any token cap
 - Every model spends tokens differently; capping corrupts benchmark/training results
 - Let model use API defaults for all token-related parameters
-- `chat()` sends only `model`, `messages`, `temperature` — nothing else
+
+## Temperature Policy
+- **Thinking models**: use temperature **0.6** (DeepSeek recommended range 0.5-0.7)
+- **Non-thinking models**: use temperature **0.1** (deterministic output)
+- Low temperature (0.1) causes thinking loops in small reasoning models — documented in arxiv:2512.12895
 
 ## Spatial Benchmark Design
 - **7x7 grid**, coordinate system: x=column (0-6 left→right), y=row (0-6 bottom→top)
@@ -155,13 +173,21 @@ python training/train.py --epochs 3 --lr 2e-4
 4 cells × N models = experiments total.
 
 ## Prior Results
-### Qwen3-0.6B Pre-training Baseline (26 letters, local)
-- **Average IoU: 0.066** across all 26 letters
-- **Best: T (0.261), F (0.250), Y (0.235), V (0.211)**
-- **11/26 letters scored IoU 0.0** (total failure)
-- **385K total tokens** — thinking loops on complex letters (A, G, O, P, Q, R, U, W hit 41K tokens each)
-- Dominant failure: draws a + (cross) shape for everything (horizontal bar at y=3 + vertical at x=3)
-- Thinking loops: model gets stuck repeating the same reasoning endlessly on harder letters
+### LFM2.5-Thinking:1.2B Pre-training Baseline (26 letters, local)
+- **Average IoU: 0.126** across all 26 letters (temp 0.6, native `/api/chat`)
+- **Best: O (0.357), I (0.286), V (0.231), X (0.208)**
+- **0/26 zeros** after re-runs (5 initial zeros all resolved on retry)
+- **~4K tokens avg** per letter, consistent, no loops
+- 10x reliability test on letter A: 0/10 loops, avg IoU 0.222
+
+### Qwen3-0.6B Pre-training Baseline (26 letters, local — OLD, abandoned)
+- **Average IoU: 0.066** — thinking loops on complex letters, 11/26 zeros
+- Abandoned due to 20-50% loop rate
+
+### Qwen3 Training Results (ABANDONED)
+- QLoRA on RTX 4060, 39 examples, 3 epochs, 57 seconds
+- Loss 1.60 → 0.83, accuracy 71% → 81% — but model learned format, not spatial knowledge
+- Both base and fine-tuned models loop intermittently
 
 ### Ollama Cloud (reference)
 - kimi-k2.5 (1T+, thinking+vision+tools): IoU **0.909** on T — the target to beat
@@ -174,11 +200,20 @@ python training/train.py --epochs 3 --lr 2e-4
 - Fine-tuning degrades spatial: Llama 3.1 70B variants drop from 0.909 to <0.353
 - All sub-4B models completely fail
 
+## GGUF Conversion for Ollama
+- **Pipeline**: LoRA adapter → `merge_and_unload()` → full model → `convert_hf_to_gguf.py` → GGUF → `ollama create -f Modelfile`
+- **Critical**: bare `FROM file.gguf` Modelfile produces garbage — must include TEMPLATE, stop tokens, and sampling parameters
+- **Copy metadata from original model**: `ollama show qwen3:0.6b --modelfile` → paste TEMPLATE + PARAMETER blocks into your Modelfile
+- **Ollama LoRA limitation**: v0.17.7 returns "loras are not yet implemented" for Qwen3 — must use full merge approach
+- **GGUF format version**: `convert_hf_to_gguf.py` produces compatible files even across llama.cpp version gaps — not a real issue
+- See `docs/training-lessons.md` for full debugging story and symptom → diagnosis guide
+
 ## Important Notes
 - **Ollama-only**: no NIM, no OpenAI — all inference via Ollama local or cloud
 - This repo is separate from nim-explorer (historical benchmarks) and ollama-tool-calling-research (tool-calling research)
 - **Ollama installed** — v0.17.7 on WSL2, RTX 4060 8GB VRAM. `unset OLLAMA_HOST` in `~/.bashrc` to prevent CLI routing to cloud.
-- qwen3:0.6b pulled locally (522MB). Plain `qwen3` family is registry-only (not on cloud).
-- Fine-tuning happens on Google Colab (free T4), not locally
+- qwen3:0.6b pulled locally (522MB). qwen3-spatial:0.6b registered locally (Q8_0, 799MB). Plain `qwen3` family is registry-only (not on cloud).
+- Fine-tuning ran locally on RTX 4060 (8GB VRAM) — Colab not needed for sub-1B models with QLoRA
 - Cloud `/api/show` is the ONLY authoritative source for model capabilities — registry detection is partial
 - **Cloud limitation**: only 32 curated models served. Small registry models (qwen3:0.6b, smollm2:135m, etc.) return 404 on cloud `/api/show` and `/v1/chat/completions`
+- **Native endpoint for local**: benchmark uses `/api/chat` for local inference (handles `<think>` blocks properly). OpenAI endpoint causes infinite thinking loops on thinking models.

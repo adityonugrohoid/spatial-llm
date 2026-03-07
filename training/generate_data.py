@@ -1,15 +1,16 @@
 """Generate spatial reasoning training data for QLoRA fine-tuning.
 
-Produces chat-completion JSONL with chain-of-thought reasoning in <think> blocks,
-teaching Qwen3-0.6B to reason about letter shapes on a 7x7 grid.
+Produces chat-completion JSONL teaching Qwen3-0.6B to output letter shapes
+on a 7x7 grid. No <think> blocks — direct DESIGN/END coordinate output.
+Thinking is disabled at inference via "think": false API flag.
 
 Train split: A-M (13 letters)
 Test split:  N-Z (13 letters) — held out for generalization testing
 
 Each training example includes:
   1. System prompt (same as benchmark)
-  2. User message ("Design the letter.")
-  3. Assistant response with <think> reasoning + DESIGN/END coordinates
+  2. User message ("Design the letter. /no_think")
+  3. Assistant response with DESIGN/END coordinates (no thinking)
 
 Usage:
     python training/generate_data.py
@@ -273,20 +274,32 @@ def _thinking_analytical(
 
 
 def make_example(letter: str, variant: int = 0) -> dict:
-    """Create a single training example as a chat completion message list."""
+    """Create a single training example as a chat completion message list.
+
+    Variant controls coordinate ordering:
+      0 = top-to-bottom, left-to-right (canonical)
+      1 = bottom-to-top, left-to-right
+      2 = shuffled
+    """
     coords = LETTERS[letter]
     system_prompt = build_system_prompt(letter)
-    thinking = generate_thinking(letter, coords, variant)
-    sorted_coords = sorted(coords, key=lambda c: (-c[1], c[0]))
 
-    # Build the assistant response with <think> block
-    coord_lines = "\n".join(f"({x}, {y})" for x, y in sorted_coords)
-    assistant_content = f"<think>\n{thinking}\n</think>\n\nDESIGN\n{coord_lines}\nEND"
+    if variant == 0:
+        ordered = sorted(coords, key=lambda c: (-c[1], c[0]))
+    elif variant == 1:
+        ordered = sorted(coords, key=lambda c: (c[1], c[0]))
+    else:
+        ordered = list(coords)
+        random.shuffle(ordered)
+
+    # Direct output — no <think> block
+    coord_lines = "\n".join(f"({x}, {y})" for x, y in ordered)
+    assistant_content = f"DESIGN\n{coord_lines}\nEND"
 
     return {
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": "Design the letter."},
+            {"role": "user", "content": "Design the letter. /no_think"},
             {"role": "assistant", "content": assistant_content},
         ]
     }

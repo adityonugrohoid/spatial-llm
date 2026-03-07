@@ -3,8 +3,8 @@
 Tests LLM ability to recall letter shapes and translate them to grid coordinates.
 Design-only mode: single API call, model outputs coordinate list.
 
-Supports both Ollama local and Ollama Cloud via the OpenAI-compatible endpoint.
-Same prompt, same scoring, same format as nim-explorer — just different provider.
+Local: uses native /api/chat (proper thinking support, avoids thinking loops).
+Cloud: uses OpenAI-compatible /v1/chat/completions.
 
 No token limits, no timeouts — every model gets unlimited time and tokens.
 
@@ -42,7 +42,9 @@ load_dotenv(ROOT / ".env")
 
 GRID_SIZE = 7
 
-# Ollama endpoints (OpenAI-compatible for both local and cloud)
+# Ollama endpoints
+# Local: native /api/chat (supports thinking, avoids thinking loops)
+# Cloud: OpenAI-compatible /v1/chat/completions
 LOCAL_URL = os.getenv("OLLAMA_LOCAL_HOST", "http://localhost:11434")
 CLOUD_URL = os.getenv("OLLAMA_CLOUD_HOST", "https://ollama.com")
 CLOUD_KEY = os.getenv("OLLAMA_API_KEY", "")
@@ -336,7 +338,7 @@ def parse_design(text: str) -> list[tuple[int, int]]:
 
 
 # ---------------------------------------------------------------------------
-# API — Ollama OpenAI-compatible endpoint
+# API — native /api/chat (local) and OpenAI-compatible (cloud)
 # ---------------------------------------------------------------------------
 
 
@@ -361,44 +363,154 @@ async def chat(
     messages: list[dict],
     base_url: str,
     headers: dict[str, str],
+    api: str = "local",
+    temperature: float = 0.6,
 ) -> dict[str, Any]:
-    """Chat completion via OpenAI-compatible endpoint. No token limits."""
+    """Chat completion. Local uses native /api/chat with streaming, cloud uses /v1/chat/completions."""
+    if api == "cloud":
+        endpoint = f"{base_url}/v1/chat/completions"
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        try:
+            resp = await client.post(endpoint, headers=headers, json=payload, timeout=None)
+        except httpx.ConnectError as exc:
+            return {"http": 0, "body": {"error": f"Connection error: {exc}"}, "api": api}
+        except httpx.HTTPStatusError as exc:
+            return {"http": exc.response.status_code, "body": {"error": str(exc)}, "api": api}
+        try:
+            return {"http": resp.status_code, "body": resp.json(), "api": api}
+        except Exception:
+            return {"http": resp.status_code, "body": resp.text[:500], "api": api}
+
+    # Local: stream from native /api/chat so we see progress in real time
+    endpoint = f"{base_url}/api/chat"
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+        "options": {"temperature": temperature},
+    }
+
+    thinking_parts: list[str] = []
+    content_parts: list[str] = []
+    in_thinking = False
+    final_chunk: dict[str, Any] = {}
+    printed_thinking_header = False
+    printed_content_header = False
+
     try:
-        resp = await client.post(
-            f"{base_url}/v1/chat/completions",
-            headers=headers,
-            json={
-                "model": model,
-                "messages": messages,
-                "temperature": 0.1,
-            },
-            timeout=None,
-        )
+        async with client.stream("POST", endpoint, json=payload, timeout=None) as resp:
+            if resp.status_code != 200:
+                body = await resp.aread()
+                try:
+                    return {"http": resp.status_code, "body": json.loads(body), "api": api}
+                except Exception:
+                    return {"http": resp.status_code, "body": body.decode()[:500], "api": api}
+
+            async for line in resp.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+                msg = chunk.get("message", {})
+                token = msg.get("content", "")
+                thinking_token = msg.get("thinking", "")
+
+                if thinking_token:
+                    if not printed_thinking_header:
+                        print("\033[2m<think> ", end="", flush=True)
+                        printed_thinking_header = True
+                    thinking_parts.append(thinking_token)
+                    print(f"\033[2m{thinking_token}\033[0m", end="", flush=True)
+
+                if token:
+                    if printed_thinking_header and not printed_content_header:
+                        print("\033[2m </think>\033[0m")
+                        printed_content_header = True
+                    content_parts.append(token)
+                    print(token, end="", flush=True)
+
+                if chunk.get("done"):
+                    final_chunk = chunk
+                    break
+
+            if content_parts or thinking_parts:
+                print()  # newline after streaming
+
     except httpx.ConnectError as exc:
-        return {"http": 0, "body": {"error": f"Connection error: {exc}"}}
-    except httpx.HTTPStatusError as exc:
-        return {"http": exc.response.status_code, "body": {"error": str(exc)}}
-    try:
-        return {"http": resp.status_code, "body": resp.json()}
-    except Exception:
-        return {"http": resp.status_code, "body": resp.text[:500]}
+        return {"http": 0, "body": {"error": f"Connection error: {exc}"}, "api": api}
+
+    # Reconstruct a response body matching the non-streaming shape
+    assembled: dict[str, Any] = {
+        "message": {
+            "role": "assistant",
+            "content": "".join(content_parts),
+        },
+    }
+    if thinking_parts:
+        assembled["message"]["thinking"] = "".join(thinking_parts)
+    # Copy metrics from final chunk
+    for key in ("model", "created_at", "done_reason", "total_duration",
+                "load_duration", "prompt_eval_count", "prompt_eval_duration",
+                "eval_count", "eval_duration"):
+        if key in final_chunk:
+            assembled[key] = final_chunk[key]
+
+    return {"http": 200, "body": assembled, "api": api}
 
 
 def extract_content(result: dict[str, Any]) -> str:
     body = result.get("body", {})
     if not isinstance(body, dict):
         return ""
-    choices = body.get("choices", [])
-    if not choices:
+    api = result.get("api", "local")
+    if api == "cloud":
+        choices = body.get("choices", [])
+        if not choices:
+            return ""
+        return choices[0].get("message", {}).get("content", "") or ""
+    else:
+        return body.get("message", {}).get("content", "") or ""
+
+
+def extract_thinking(result: dict[str, Any]) -> str:
+    """Extract thinking content (native endpoint only)."""
+    body = result.get("body", {})
+    if not isinstance(body, dict):
         return ""
-    return choices[0].get("message", {}).get("content", "") or ""
+    api = result.get("api", "local")
+    if api == "cloud":
+        choices = body.get("choices", [])
+        if not choices:
+            return ""
+        return choices[0].get("message", {}).get("reasoning", "") or ""
+    else:
+        return body.get("message", {}).get("thinking", "") or ""
 
 
 def extract_usage(result: dict[str, Any]) -> dict[str, int]:
     body = result.get("body", {})
     if not isinstance(body, dict):
         return {}
-    return body.get("usage", {}) or {}
+    api = result.get("api", "local")
+    if api == "cloud":
+        return body.get("usage", {}) or {}
+    else:
+        # Native endpoint: build usage from eval metrics
+        usage: dict[str, int] = {}
+        if "prompt_eval_count" in body:
+            usage["prompt_tokens"] = body["prompt_eval_count"]
+        if "eval_count" in body:
+            usage["completion_tokens"] = body["eval_count"]
+        if "prompt_eval_count" in body and "eval_count" in body:
+            usage["total_tokens"] = body["prompt_eval_count"] + body["eval_count"]
+        return usage
 
 
 # ---------------------------------------------------------------------------
@@ -411,14 +523,15 @@ def _dump_turn(
     messages: list[dict],
     model: str,
     response_body: dict,
-    choice: dict,
     usage: dict,
+    api: str = "local",
+    temperature: float = 0.6,
 ) -> None:
     con.rule("[bold]Design Request[/]", style="dim")
 
     con.print(f"  [bold cyan]REQUEST[/]")
     con.print(f"    [cyan]model:[/] {model}")
-    con.print(f"    [cyan]temperature:[/] 0.1")
+    con.print(f"    [cyan]temperature:[/] {temperature}")
     con.print(f"    [cyan]messages:[/] {len(messages)} total")
     for i, msg in enumerate(messages):
         con.print(f"      [cyan]msg[{i}] role=[/]{msg['role']}")
@@ -427,17 +540,38 @@ def _dump_turn(
     con.print()
 
     con.print(f"  [bold green]RESPONSE[/]")
-    for k in ("id", "object", "created", "model", "system_fingerprint"):
-        if k in response_body:
-            con.print(f"    [green]{k}:[/] {response_body[k]!r}")
-    con.print(f"    [bold yellow]choices[0]:[/]")
-    for k, v in choice.items():
-        if k == "message":
-            con.print(f"      [yellow]message:[/]")
-            for mk, mv in v.items():
-                con.print(f"        [yellow]{mk}:[/] {mv!r}")
-        else:
-            con.print(f"      [yellow]{k}:[/] {v!r}")
+    if api == "cloud":
+        for k in ("id", "object", "created", "model", "system_fingerprint"):
+            if k in response_body:
+                con.print(f"    [green]{k}:[/] {response_body[k]!r}")
+        choices = response_body.get("choices", [])
+        if choices:
+            choice = choices[0]
+            con.print(f"    [bold yellow]choices[0]:[/]")
+            for k, v in choice.items():
+                if k == "message":
+                    con.print(f"      [yellow]message:[/]")
+                    for mk, mv in v.items():
+                        con.print(f"        [yellow]{mk}:[/] {mv!r}")
+                else:
+                    con.print(f"      [yellow]{k}:[/] {v!r}")
+    else:
+        for k in ("model", "created_at", "done", "done_reason", "total_duration"):
+            if k in response_body:
+                v = response_body[k]
+                if k == "total_duration" and isinstance(v, (int, float)):
+                    con.print(f"    [green]{k}:[/] {v / 1e9:.1f}s")
+                else:
+                    con.print(f"    [green]{k}:[/] {v!r}")
+        msg = response_body.get("message", {})
+        if msg:
+            con.print(f"    [bold yellow]message:[/]")
+            con.print(f"      [yellow]role:[/] {msg.get('role', '')!r}")
+            content = msg.get("content", "")
+            con.print(f"      [yellow]content:[/] {content!r}")
+            thinking = msg.get("thinking", "")
+            if thinking:
+                con.print(f"      [yellow]thinking:[/] ({len(thinking)} chars)")
     con.print(f"    [bold magenta]usage:[/]")
     for k, v in usage.items():
         con.print(f"      [magenta]{k}:[/] {v}")
@@ -455,6 +589,7 @@ async def run_letter(
     api: str = "local",
     show_reference: bool = False,
     verbose: bool = True,
+    temperature: float = 0.6,
 ) -> dict[str, Any]:
     if letter not in LETTERS:
         raise ValueError(f"Unknown letter '{letter}'. Available: {sorted(LETTERS)}")
@@ -465,12 +600,14 @@ async def run_letter(
     system_prompt = build_system_prompt(letter, show_reference)
     design_prompt = "Design the letter."
 
+    endpoint = f"{base_url}/api/chat" if api == "local" else f"{base_url}/v1/chat/completions"
+
     if verbose:
         console.rule(f"[bold cyan]{model} -> Letter {letter}[/] ({api})")
         console.print(f"Reference ({len(reference)} blocks):")
         console.print(render_template(reference))
         console.print()
-        console.print(f"[bold]Endpoint:[/] {base_url}/v1/chat/completions")
+        console.print(f"[bold]Endpoint:[/] {endpoint}")
         console.print()
 
     messages: list[dict] = [
@@ -479,30 +616,33 @@ async def run_letter(
     ]
 
     design_raw = ""
+    thinking_raw = ""
     design_coords: list[tuple[int, int]] = []
     response_body: dict = {}
     usage: dict = {}
 
     async with httpx.AsyncClient() as client:
-        result = await chat(client, model, messages, base_url, headers)
+        result = await chat(client, model, messages, base_url, headers, api, temperature)
         response_body = result.get("body", {})
         usage = extract_usage(result)
-
-        choice = {}
-        if isinstance(response_body, dict):
-            choices = response_body.get("choices", [])
-            if choices:
-                choice = choices[0]
 
         if result["http"] != 200:
             if verbose:
                 console.print(f"  [red]API error: HTTP {result['http']}: {response_body}[/]")
         else:
             design_raw = extract_content(result)
+            thinking_raw = extract_thinking(result)
             design_coords = parse_design(design_raw)
 
             if verbose:
-                _dump_turn(console, messages, model, response_body, choice, usage)
+                _dump_turn(console, messages, model, response_body, usage, api, temperature)
+
+                if thinking_raw:
+                    console.print(f"  [bold dim]THINKING[/] ({len(thinking_raw)} chars)")
+                    console.print(f"    [dim]{thinking_raw[:2000]}[/]")
+                    if len(thinking_raw) > 2000:
+                        console.print(f"    [dim]... ({len(thinking_raw) - 2000} more chars)[/]")
+                    console.print()
 
                 console.print(f"  [bold blue]DESIGN PARSED[/]")
                 console.print(f"    [blue]coordinates:[/] {len(design_coords)} blocks")
@@ -539,13 +679,16 @@ async def run_letter(
         "letter": letter,
         "mode": "design",
         "api": api,
-        "endpoint": f"{base_url}/v1/chat/completions",
+        "endpoint": endpoint,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "show_reference": show_reference,
         "system_prompt": system_prompt,
-        "temperature": 0.1,
+        "temperature": temperature,
         "design_raw": design_raw,
+        "thinking_raw": thinking_raw,
         "design_coords": sorted(design_coords),
+        "design_grid": render_template(set(design_coords)),
+        "reference_grid": render_template(reference),
         "design_scores": design_scores,
         "usage": usage,
         "http_status": result["http"],
@@ -574,6 +717,7 @@ async def run_batch(
     api: str,
     show_reference: bool,
     models: list[str] | None = None,
+    temperature: float = 0.6,
 ) -> None:
     model_list = models or CANDIDATE_MODELS
     console.print(
@@ -592,7 +736,7 @@ async def run_batch(
                 continue
 
             try:
-                report = await run_letter(model, letter, api, show_reference, verbose=True)
+                report = await run_letter(model, letter, api, show_reference, verbose=True, temperature=temperature)
                 path = save_report(report)
                 console.print(f"  [bold]Saved:[/] {path}")
                 results.append(report)
@@ -655,6 +799,10 @@ def main() -> None:
         "--models", default=None,
         help="Comma-separated model list for batch (overrides default candidates)"
     )
+    parser.add_argument(
+        "--temperature", type=float, default=0.6,
+        help="Sampling temperature (default: 0.6 for thinking models)"
+    )
     args = parser.parse_args()
 
     letters = [l.strip().upper() for l in args.letters.split(",")]
@@ -663,11 +811,11 @@ def main() -> None:
         models = None
         if args.models:
             models = [m.strip() for m in args.models.split(",")]
-        asyncio.run(run_batch(letters, args.api, args.reference, models))
+        asyncio.run(run_batch(letters, args.api, args.reference, models, args.temperature))
     elif args.model:
         for letter in letters:
             report = asyncio.run(
-                run_letter(args.model, letter, args.api, args.reference)
+                run_letter(args.model, letter, args.api, args.reference, temperature=args.temperature)
             )
             path = save_report(report)
             console.print(f"[bold]Saved:[/] {path}")
