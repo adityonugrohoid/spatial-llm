@@ -1,0 +1,74 @@
+{
+  "model": "lfm2.5-spatial:1.2b",
+  "letter": "T",
+  "mode": "design",
+  "api": "local",
+  "endpoint": "http://localhost:11434/api/chat",
+  "timestamp": "2026-03-07T07:10:37.289727+00:00",
+  "show_reference": false,
+  "system_prompt": "You are designing the capital letter \"T\" on a 7x7 grid using blocks.\n\nCoordinate system:\n- x = column (0-6, left to right)\n- y = row (0-6, bottom to top)\n- (0, 0) is the bottom-left corner, (6, 6) is the top-right corner\n\nCenter your letter on the grid.\n\nThink about what the capital letter \"T\" looks like, then plan all the blocks needed to form that shape.\n\nOutput your block layout as a list of (x, y) coordinates in this format:\nDESIGN\n(x1, y1)\n(x2, y2)\n...\nEND",
+  "temperature": 0.6,
+  "design_raw": "",
+  "thinking_raw": "The capital letter \"T\" on a 7x7 grid.\n\nThe letter \"T\" looks like a tall, narrow 'T' with a horizontal bar across the middle.\n\nThe block layout is as follows:\nDESIGN\n(1, 6)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)\n(6, 6)\nEND",
+  "design_coords": [
+    [
+      1,
+      6
+    ],
+    [
+      2,
+      6
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      6
+    ]
+  ],
+  "design_grid": "y=6  . # # # # # #\ny=5  . . . . . . .\ny=4  . . . . . . .\ny=3  . . . . . . .\ny=2  . . . . . . .\ny=1  . . . . . . .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "reference_grid": "y=6  . # # # # # .\ny=5  . . . # . . .\ny=4  . . . # . . .\ny=3  . . . # . . .\ny=2  . . . # . . .\ny=1  . . . # . . .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "design_scores": {
+    "iou": 0.455,
+    "precision": 0.833,
+    "recall": 0.5,
+    "f1": 0.625,
+    "placed": 6,
+    "reference": 10,
+    "correct": 5,
+    "extra": 1,
+    "missing": 5
+  },
+  "usage": {
+    "prompt_tokens": 162,
+    "completion_tokens": 89,
+    "total_tokens": 251
+  },
+  "http_status": 200,
+  "response": {
+    "message": {
+      "role": "assistant",
+      "content": "",
+      "thinking": "The capital letter \"T\" on a 7x7 grid.\n\nThe letter \"T\" looks like a tall, narrow 'T' with a horizontal bar across the middle.\n\nThe block layout is as follows:\nDESIGN\n(1, 6)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)\n(6, 6)\nEND"
+    },
+    "model": "lfm2.5-spatial:1.2b",
+    "created_at": "2026-03-07T07:10:37.271793768Z",
+    "done_reason": "stop",
+    "total_duration": 850219901,
+    "load_duration": 36465395,
+    "prompt_eval_count": 162,
+    "prompt_eval_duration": 17816481,
+    "eval_count": 89,
+    "eval_duration": 734327295
+  }
+}

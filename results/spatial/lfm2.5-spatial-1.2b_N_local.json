@@ -1,0 +1,130 @@
+{
+  "model": "lfm2.5-spatial:1.2b",
+  "letter": "N",
+  "mode": "design",
+  "api": "local",
+  "endpoint": "http://localhost:11434/api/chat",
+  "timestamp": "2026-03-07T07:10:09.696162+00:00",
+  "show_reference": false,
+  "system_prompt": "You are designing the capital letter \"N\" on a 7x7 grid using blocks.\n\nCoordinate system:\n- x = column (0-6, left to right)\n- y = row (0-6, bottom to top)\n- (0, 0) is the bottom-left corner, (6, 6) is the top-right corner\n\nCenter your letter on the grid.\n\nThink about what the capital letter \"N\" looks like, then plan all the blocks needed to form that shape.\n\nOutput your block layout as a list of (x, y) coordinates in this format:\nDESIGN\n(x1, y1)\n(x2, y2)\n...\nEND",
+  "temperature": 0.6,
+  "design_raw": "DESIGN\n(1, 3)\n(2, 3)\n(3, 3)\n(4, 3)\n(1, 2)\n(2, 2)\n(3, 2)\n(4, 2)\n(1, 4)\n(2, 4)\n(3, 4)\n(4, 4)\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)\nEND",
+  "thinking_raw": "The capital letter \"N\" on a 7x7 grid centered at (3, 3). The letter is designed with blocks at:\n(1, 3), (2, 3), (3, 3), (4, 3)\n(1, 2), (2, 2), (3, 2), (4, 2)\n(1, 4), (2, 4), (3, 4), (4, 4)\n(1, 1), (2, 1), (3, 1), (4, 1)\n(1, 5), (2, 5), (3, 5), (4, 5)\n(2, 6), (3, 6), (4, 6), (5, 6)\n\nList:\n(1, 3)\n(2, 3)\n(3, 3)\n(4, 3)\n(1, 2)\n(2, 2)\n(3, 2)\n(4, 2)\n(1, 4)\n(2, 4)\n(3, 4)\n(4, 4)\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)",
+  "design_coords": [
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      1,
+      4
+    ],
+    [
+      1,
+      5
+    ],
+    [
+      2,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      2,
+      6
+    ],
+    [
+      3,
+      2
+    ],
+    [
+      3,
+      3
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      4,
+      2
+    ],
+    [
+      4,
+      3
+    ],
+    [
+      4,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      5,
+      6
+    ]
+  ],
+  "design_grid": "y=6  . . # # # # .\ny=5  . # # # # . .\ny=4  . # # # # . .\ny=3  . # # # # . .\ny=2  . # # # # . .\ny=1  . . . . . . .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "reference_grid": "y=6  . # . . . # .\ny=5  . # # . . # .\ny=4  . # . # . # .\ny=3  . # . . # # .\ny=2  . # . . . # .\ny=1  . # . . . # .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "design_scores": {
+    "iou": 0.296,
+    "precision": 0.4,
+    "recall": 0.533,
+    "f1": 0.457,
+    "placed": 20,
+    "reference": 15,
+    "correct": 8,
+    "extra": 12,
+    "missing": 7
+  },
+  "usage": {
+    "prompt_tokens": 162,
+    "completion_tokens": 426,
+    "total_tokens": 588
+  },
+  "http_status": 200,
+  "response": {
+    "message": {
+      "role": "assistant",
+      "content": "DESIGN\n(1, 3)\n(2, 3)\n(3, 3)\n(4, 3)\n(1, 2)\n(2, 2)\n(3, 2)\n(4, 2)\n(1, 4)\n(2, 4)\n(3, 4)\n(4, 4)\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)\nEND",
+      "thinking": "The capital letter \"N\" on a 7x7 grid centered at (3, 3). The letter is designed with blocks at:\n(1, 3), (2, 3), (3, 3), (4, 3)\n(1, 2), (2, 2), (3, 2), (4, 2)\n(1, 4), (2, 4), (3, 4), (4, 4)\n(1, 1), (2, 1), (3, 1), (4, 1)\n(1, 5), (2, 5), (3, 5), (4, 5)\n(2, 6), (3, 6), (4, 6), (5, 6)\n\nList:\n(1, 3)\n(2, 3)\n(3, 3)\n(4, 3)\n(1, 2)\n(2, 2)\n(3, 2)\n(4, 2)\n(1, 4)\n(2, 4)\n(3, 4)\n(4, 4)\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(2, 6)\n(3, 6)\n(4, 6)\n(5, 6)"
+    },
+    "model": "lfm2.5-spatial:1.2b",
+    "created_at": "2026-03-07T07:10:09.670262136Z",
+    "done_reason": "stop",
+    "total_duration": 3853483022,
+    "load_duration": 34096863,
+    "prompt_eval_count": 162,
+    "prompt_eval_duration": 18559442,
+    "eval_count": 426,
+    "eval_duration": 3522848547
+  }
+}

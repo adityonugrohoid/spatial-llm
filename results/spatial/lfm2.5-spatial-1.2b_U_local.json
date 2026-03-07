@@ -1,0 +1,74 @@
+{
+  "model": "lfm2.5-spatial:1.2b",
+  "letter": "U",
+  "mode": "design",
+  "api": "local",
+  "endpoint": "http://localhost:11434/api/chat",
+  "timestamp": "2026-03-07T07:10:38.245196+00:00",
+  "show_reference": false,
+  "system_prompt": "You are designing the capital letter \"U\" on a 7x7 grid using blocks.\n\nCoordinate system:\n- x = column (0-6, left to right)\n- y = row (0-6, bottom to top)\n- (0, 0) is the bottom-left corner, (6, 6) is the top-right corner\n\nCenter your letter on the grid.\n\nThink about what the capital letter \"U\" looks like, then plan all the blocks needed to form that shape.\n\nOutput your block layout as a list of (x, y) coordinates in this format:\nDESIGN\n(x1, y1)\n(x2, y2)\n...\nEND",
+  "temperature": 0.6,
+  "design_raw": "",
+  "thinking_raw": "The letter \"U\" block design is centered on the grid. The shape requires a vertical stroke on the left, a horizontal stroke in the middle, and two diagonal strokes on the right. The design is as follows:\nDESIGN\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(5, 5)\n(6, 5)\nEND",
+  "design_coords": [
+    [
+      1,
+      5
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      5
+    ],
+    [
+      6,
+      5
+    ]
+  ],
+  "design_grid": "y=6  . . . . . . .\ny=5  . # # # # # #\ny=4  . . . . . . .\ny=3  . . . . . . .\ny=2  . . . . . . .\ny=1  . . . . . . .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "reference_grid": "y=6  . # . . . # .\ny=5  . # . . . # .\ny=4  . # . . . # .\ny=3  . # . . . # .\ny=2  . # . . . # .\ny=1  . . # # # . .\ny=0  . . . . . . .\n      0 1 2 3 4 5 6",
+  "design_scores": {
+    "iou": 0.118,
+    "precision": 0.333,
+    "recall": 0.154,
+    "f1": 0.211,
+    "placed": 6,
+    "reference": 13,
+    "correct": 2,
+    "extra": 4,
+    "missing": 11
+  },
+  "usage": {
+    "prompt_tokens": 162,
+    "completion_tokens": 88,
+    "total_tokens": 250
+  },
+  "http_status": 200,
+  "response": {
+    "message": {
+      "role": "assistant",
+      "content": "",
+      "thinking": "The letter \"U\" block design is centered on the grid. The shape requires a vertical stroke on the left, a horizontal stroke in the middle, and two diagonal strokes on the right. The design is as follows:\nDESIGN\n(1, 5)\n(2, 5)\n(3, 5)\n(4, 5)\n(5, 5)\n(6, 5)\nEND"
+    },
+    "model": "lfm2.5-spatial:1.2b",
+    "created_at": "2026-03-07T07:10:38.223275522Z",
+    "done_reason": "stop",
+    "total_duration": 910465771,
+    "load_duration": 34435699,
+    "prompt_eval_count": 162,
+    "prompt_eval_duration": 17288513,
+    "eval_count": 88,
+    "eval_duration": 792637464
+  }
+}
