@@ -114,12 +114,12 @@ def apply_lora(model, r: int = 16, alpha: int = 32, dropout: float = 0.05):
 
 
 def train(
-    epochs: int = 15,
-    lr: float = 5e-5,
+    epochs: int = 30,
+    lr: float = 2e-4,
     batch_size: int = 1,
     grad_accum: int = 4,
-    r: int = 16,
-    alpha: int = 32,
+    r: int = 32,
+    alpha: int = 64,
     max_seq_length: int = 2048,
 ):
     """Run QLoRA fine-tuning."""
@@ -214,12 +214,12 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="QLoRA fine-tune LFM2.5-Thinking:1.2B on spatial data")
-    parser.add_argument("--epochs", type=int, default=15, help="Training epochs (default: 15)")
-    parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate (default: 5e-5)")
+    parser.add_argument("--epochs", type=int, default=30, help="Training epochs (default: 30)")
+    parser.add_argument("--lr", type=float, default=2e-4, help="Learning rate (default: 2e-4)")
     parser.add_argument("--batch-size", type=int, default=1, help="Batch size (default: 1)")
     parser.add_argument("--grad-accum", type=int, default=4, help="Gradient accumulation steps (default: 4)")
-    parser.add_argument("--r", type=int, default=16, help="LoRA rank (default: 16)")
-    parser.add_argument("--alpha", type=int, default=32, help="LoRA alpha (default: 32)")
+    parser.add_argument("--r", type=int, default=32, help="LoRA rank (default: 32)")
+    parser.add_argument("--alpha", type=int, default=64, help="LoRA alpha (default: 64)")
     parser.add_argument("--max-seq-length", type=int, default=2048, help="Max sequence length (default: 2048)")
     args = parser.parse_args()
 

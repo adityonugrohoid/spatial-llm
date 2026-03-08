@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spatial LLM - Training Comparison</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a26;
+    --border: #2a2a3a;
+    --text: #e0e0e8;
+    --text-dim: #8888a0;
+    --accent: #6c8cff;
+    --green: #4ade80;
+    --red: #f87171;
+    --amber: #fbbf24;
+    --cell-empty: #1a1a26;
+    --cell-correct: #22c55e;
+    --cell-extra: #ef4444;
+    --cell-missing-color: #fbbf24;
+    --cell-ref: #6c8cff;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+
+  .header {
+    max-width: 1400px;
+    margin: 0 auto 2rem;
+    text-align: center;
+  }
+
+  .header h1 {
+    font-size: 1.8rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.4rem;
+  }
+
+  .header h1 span { color: var(--accent); }
+
+  .header p {
+    color: var(--text-dim);
+    font-size: 0.85rem;
+  }
+
+  .summary-bar {
+    max-width: 1400px;
+    margin: 0 auto 2.5rem;
+    display: flex;
+    gap: 1px;
+    background: var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .summary-stat {
+    flex: 1;
+    background: var(--surface);
+    padding: 1.2rem 1rem;
+    text-align: center;
+  }
+
+  .summary-stat:first-child { border-radius: 12px 0 0 12px; }
+  .summary-stat:last-child { border-radius: 0 12px 12px 0; }
+
+  .summary-stat .label {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    margin-bottom: 0.4rem;
+  }
+
+  .summary-stat .value {
+    font-size: 1.6rem;
+    font-weight: 700;
+  }
+
+  .summary-stat .value.accent { color: var(--accent); }
+  .summary-stat .value.green { color: var(--green); }
+
+  .summary-stat .delta {
+    font-size: 0.7rem;
+    color: var(--green);
+    margin-top: 0.2rem;
+  }
+
+  .legend {
+    max-width: 1400px;
+    margin: 0 auto 1.5rem;
+    display: flex;
+    gap: 1.5rem;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+  }
+
+  .grid-container {
+    max-width: 1400px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 1rem;
+  }
+
+  .letter-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1rem;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+
+  .letter-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  .letter-card.perfect { border-color: var(--green); }
+
+  .card-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 0.8rem;
+  }
+
+  .card-letter {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: var(--accent);
+  }
+
+  .card-iou-row {
+    display: flex;
+    gap: 0.8rem;
+    align-items: baseline;
+    font-size: 0.75rem;
+  }
+
+  .iou-pre { color: var(--text-dim); }
+  .iou-post { color: var(--green); font-weight: 700; font-size: 0.85rem; }
+  .iou-delta { color: var(--amber); font-size: 0.65rem; }
+
+  .grids-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .grid-col { text-align: center; }
+
+  .grid-label {
+    font-size: 0.55rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin-bottom: 0.35rem;
+  }
+
+  .pixel-grid {
+    display: inline-grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 1px;
+    border-radius: 4px;
+    overflow: hidden;
+    aspect-ratio: 1;
+    width: 100%;
+    max-width: 84px;
+  }
+
+  .pixel-cell {
+    aspect-ratio: 1;
+    border-radius: 1px;
+  }
+
+  .cell-empty { background: var(--cell-empty); }
+  .cell-correct { background: var(--cell-correct); }
+  .cell-extra { background: var(--cell-extra); }
+  .cell-missing { background: var(--cell-missing-color); opacity: 0.4; }
+  .cell-ref { background: var(--cell-ref); }
+
+  .iou-bar-track {
+    height: 3px;
+    background: var(--surface2);
+    border-radius: 2px;
+    margin-top: 0.6rem;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .iou-bar-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.6s ease;
+  }
+
+  .iou-bar-fill.pre-bar { opacity: 0.4; }
+
+  .bar-green { background: var(--green); }
+  .bar-amber { background: var(--amber); }
+  .bar-red { background: var(--red); }
+  .bar-dim { background: var(--text-dim); }
+
+  .scores-mini {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.5rem;
+    font-size: 0.55rem;
+    color: var(--text-dim);
+  }
+
+  .sort-controls {
+    max-width: 1400px;
+    margin: 0 auto 1rem;
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .sort-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: inherit;
+    font-size: 0.65rem;
+    padding: 0.35rem 0.7rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .sort-btn:hover, .sort-btn.active {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .sort-btn.active { background: var(--accent); color: #fff; }
+
+  @media (max-width: 700px) {
+    .grid-container { grid-template-columns: 1fr; }
+    .summary-bar { flex-direction: column; }
+    .pixel-grid { max-width: 70px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Spatial LLM <span>Before / After</span></h1>
+  <p>LFM2.5-Thinking:1.2B &mdash; Pre-training vs Memorization Fine-tune &mdash; 7x7 Grid, 26 Letters</p>
+</div>
+
+<div class="summary-bar" id="summaryBar"></div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-correct)"></div>Correct</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-extra)"></div>Extra (false positive)</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-missing-color); opacity:0.4"></div>Missing (false negative)</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-ref)"></div>Reference</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-empty)"></div>Empty</div>
+</div>
+
+<div class="sort-controls" id="sortControls"></div>
+
+<div class="grid-container" id="gridContainer"></div>
+
+<script>
+const DATA_URL = 'comparison_data.json';
+
+function coordsToSet(coords) {
+  const s = new Set();
+  for (const [x, y] of coords) s.add(x + ',' + y);
+  return s;
+}
+
+function classifyCell(x, y, designSet, refSet) {
+  const key = x + ',' + y;
+  const inDesign = designSet.has(key);
+  const inRef = refSet.has(key);
+  if (inDesign && inRef) return 'cell-correct';
+  if (inDesign && !inRef) return 'cell-extra';
+  if (!inDesign && inRef) return 'cell-missing';
+  return 'cell-empty';
+}
+
+function renderPixelGrid(coords, refCoords, isRef) {
+  const div = document.createElement('div');
+  div.className = 'pixel-grid';
+  const designSet = coordsToSet(coords);
+  const refSet = coordsToSet(refCoords);
+  for (let y = 6; y >= 0; y--) {
+    for (let x = 0; x < 7; x++) {
+      const cell = document.createElement('div');
+      cell.className = 'pixel-cell ';
+      if (isRef) {
+        cell.className += refSet.has(x + ',' + y) ? 'cell-ref' : 'cell-empty';
+      } else {
+        cell.className += classifyCell(x, y, designSet, refSet);
+      }
+      div.appendChild(cell);
+    }
+  }
+  return div;
+}
+
+function barColorClass(iou) {
+  if (iou >= 0.7) return 'bar-green';
+  if (iou >= 0.4) return 'bar-amber';
+  return 'bar-red';
+}
+
+function el(tag, className, textContent) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (textContent !== undefined) e.textContent = textContent;
+  return e;
+}
+
+function buildSummaryStat(label, value, extraClass, deltaText) {
+  const stat = el('div', 'summary-stat');
+  stat.appendChild(el('div', 'label', label));
+  const v = el('div', 'value' + (extraClass ? ' ' + extraClass : ''));
+  v.textContent = value;
+  stat.appendChild(v);
+  if (deltaText) {
+    stat.appendChild(el('div', 'delta', deltaText));
+  }
+  return stat;
+}
+
+function renderSummary(letters) {
+  const entries = Object.values(letters);
+  const preAvg = entries.reduce(function(s, e) { return s + (e.pre && e.pre.scores ? e.pre.scores.iou : 0); }, 0) / entries.length;
+  const postAvg = entries.reduce(function(s, e) { return s + (e.post && e.post.scores ? e.post.scores.iou : 0); }, 0) / entries.length;
+  const perfect = entries.filter(function(e) { return (e.post && e.post.scores ? e.post.scores.iou : 0) >= 0.9; }).length;
+  const improved = entries.filter(function(e) {
+    var postIou = e.post && e.post.scores ? e.post.scores.iou : 0;
+    var preIou = e.pre && e.pre.scores ? e.pre.scores.iou : 0;
+    return postIou > preIou;
+  }).length;
+
+  var bar = document.getElementById('summaryBar');
+  bar.appendChild(buildSummaryStat('Pre-training Avg IoU', preAvg.toFixed(3), '', ''));
+  bar.appendChild(buildSummaryStat('Fine-tuned Avg IoU', postAvg.toFixed(3), 'green', '+' + ((postAvg - preAvg) / preAvg * 100).toFixed(0) + '% improvement'));
+  bar.appendChild(buildSummaryStat('Perfect (IoU >= 0.9)', perfect + '/26', 'accent', ''));
+  bar.appendChild(buildSummaryStat('Improved', improved + '/26', 'accent', ''));
+
+  var modelStat = el('div', 'summary-stat');
+  modelStat.appendChild(el('div', 'label', 'Model'));
+  var mv = el('div', 'value');
+  mv.style.fontSize = '0.85rem';
+  mv.style.color = 'var(--text-dim)';
+  mv.appendChild(document.createTextNode('LFM2.5'));
+  mv.appendChild(document.createElement('br'));
+  mv.appendChild(document.createTextNode('1.2B'));
+  modelStat.appendChild(mv);
+  bar.appendChild(modelStat);
+}
+
+function buildCard(entry) {
+  var pre = entry.pre || {};
+  var post = entry.post || {};
+  var preIou = pre.scores ? pre.scores.iou : 0;
+  var postIou = post.scores ? post.scores.iou : 0;
+  var delta = postIou - preIou;
+  var refCoords = entry.ref_coords || [];
+  var preCoords = pre.coords || [];
+  var postCoords = post.coords || [];
+
+  var card = el('div', 'letter-card' + (postIou >= 0.9 ? ' perfect' : ''));
+  card.dataset.letter = entry.letter;
+  card.dataset.postIou = postIou;
+  card.dataset.delta = delta;
+
+  // Header row
+  var header = el('div', 'card-header');
+  header.appendChild(el('div', 'card-letter', entry.letter));
+
+  var iouRow = el('div', 'card-iou-row');
+  iouRow.appendChild(el('span', 'iou-pre', preIou.toFixed(3)));
+  var arrow = el('span');
+  arrow.style.color = 'var(--text-dim)';
+  arrow.textContent = ' \u2192 ';
+  iouRow.appendChild(arrow);
+  iouRow.appendChild(el('span', 'iou-post', postIou.toFixed(3)));
+  iouRow.appendChild(el('span', 'iou-delta', (delta >= 0 ? '+' : '') + delta.toFixed(3)));
+  header.appendChild(iouRow);
+  card.appendChild(header);
+
+  // Three grids: pre, post, reference
+  var gridsRow = el('div', 'grids-row');
+  var labels = ['Pre-training', 'Fine-tuned', 'Reference'];
+  var coordSets = [preCoords, postCoords, []];
+  var isRefFlags = [false, false, true];
+
+  for (var i = 0; i < 3; i++) {
+    var col = el('div', 'grid-col');
+    col.appendChild(el('div', 'grid-label', labels[i]));
+    col.appendChild(renderPixelGrid(coordSets[i], refCoords, isRefFlags[i]));
+    gridsRow.appendChild(col);
+  }
+  card.appendChild(gridsRow);
+
+  // IoU comparison bar
+  var barTrack = el('div', 'iou-bar-track');
+  var preFill = el('div', 'iou-bar-fill pre-bar bar-dim');
+  preFill.style.width = (preIou * 100).toFixed(1) + '%';
+  barTrack.appendChild(preFill);
+  var postFill = el('div', 'iou-bar-fill ' + barColorClass(postIou));
+  postFill.style.width = (postIou * 100).toFixed(1) + '%';
+  barTrack.appendChild(postFill);
+  card.appendChild(barTrack);
+
+  // Mini scores
+  var scores = el('div', 'scores-mini');
+  scores.appendChild(el('span', '', 'P ' + (post.scores ? post.scores.precision : 0).toFixed(2)));
+  scores.appendChild(el('span', '', 'R ' + (post.scores ? post.scores.recall : 0).toFixed(2)));
+  scores.appendChild(el('span', '', 'F1 ' + (post.scores ? post.scores.f1 : 0).toFixed(2)));
+  scores.appendChild(el('span', '', (post.scores ? post.scores.placed : 0) + '/' + (post.scores ? post.scores.reference : 0) + ' blk'));
+  card.appendChild(scores);
+
+  return card;
+}
+
+function sortCards(sortBy) {
+  var container = document.getElementById('gridContainer');
+  var cards = Array.from(container.children);
+  cards.sort(function(a, b) {
+    switch (sortBy) {
+      case 'alpha': return a.dataset.letter.localeCompare(b.dataset.letter);
+      case 'iou-desc': return parseFloat(b.dataset.postIou) - parseFloat(a.dataset.postIou);
+      case 'iou-asc': return parseFloat(a.dataset.postIou) - parseFloat(b.dataset.postIou);
+      case 'delta-desc': return parseFloat(b.dataset.delta) - parseFloat(a.dataset.delta);
+      case 'delta-asc': return parseFloat(a.dataset.delta) - parseFloat(b.dataset.delta);
+      default: return 0;
+    }
+  });
+  cards.forEach(function(c) { container.appendChild(c); });
+}
+
+function initSortButtons() {
+  var sortDefs = [
+    { key: 'alpha', label: 'A-Z' },
+    { key: 'iou-desc', label: 'IoU High-Low' },
+    { key: 'iou-asc', label: 'IoU Low-High' },
+    { key: 'delta-desc', label: 'Most Improved' },
+    { key: 'delta-asc', label: 'Least Improved' }
+  ];
+  var controls = document.getElementById('sortControls');
+  sortDefs.forEach(function(def, idx) {
+    var btn = el('button', 'sort-btn' + (idx === 0 ? ' active' : ''), def.label);
+    btn.dataset.sort = def.key;
+    btn.addEventListener('click', function() {
+      controls.querySelectorAll('.sort-btn').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      sortCards(def.key);
+    });
+    controls.appendChild(btn);
+  });
+}
+
+async function init() {
+  var resp = await fetch(DATA_URL);
+  var data = await resp.json();
+  var container = document.getElementById('gridContainer');
+
+  renderSummary(data.letters);
+  initSortButtons();
+
+  for (var i = 0; i < 26; i++) {
+    var letter = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i];
+    var entry = data.letters[letter];
+    if (entry) container.appendChild(buildCard(entry));
+  }
+}
+
+init();
+</script>
+</body>
+</html>
