@@ -6,7 +6,7 @@
 [![PEFT](https://img.shields.io/badge/PEFT-QLoRA-orange.svg)](https://github.com/huggingface/peft)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**QLoRA fine-tuning of a 1.2B model to beat 1T+ baselines on 7x7 grid spatial-design tasks**
+**QLoRA fine-tuning of a 1.2B model to beat 1T+ baselines on 7x7 grid spatial reasoning tasks**
 
 [Getting Started](#getting-started) | [Usage](#usage) | [Methodology](#methodology) | [Results](#results)
 
